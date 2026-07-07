@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Tra Cứu DMDC</title>
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <link rel="icon" type="image/png" href="https://vst.mof.gov.vn/webcenter/oracle/webcenter/siteresources/scopedMD/shared/KBNN/images/logo.png">
+    
+    <style>
+        /* --- CSS TỐI ƯU CHO MOBILE --- */
+        :root {
+            --primary-color: #008080;
+            --bg-color: #f4f6f8;
+            --card-bg: #ffffff;
+            --text-main: #2c3e50;
+            --text-sub: #7f8c8d;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            margin: 0;
+            padding: 0;
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        header {
+            background-color: var(--primary-color);
+            color: white;
+            padding: 15px;
+            text-align: center;
+            position: sticky;
+            top: 0;
+            z-index: 1000;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+        }
+
+        h1 { margin: 0; font-size: 18px; font-weight: 600; text-transform: uppercase; }
+        .subtitle { font-size: 11px; opacity: 0.8; margin-top: 2px; }
+
+        .container { padding: 15px; max-width: 600px; margin: 0 auto; }
+        .form-group { margin-bottom: 12px; }
+        label { display: block; margin-bottom: 6px; font-weight: 500; font-size: 13px; color: #555; }
+
+        select, input {
+            width: 100%;
+            padding: 12px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            font-size: 16px; /* 16px để iOS không tự zoom */
+            background: var(--card-bg);
+            box-sizing: border-box;
+            outline: none;
+            transition: border 0.3s;
+        }
+        select:focus, input:focus { border-color: var(--primary-color); }
+
+        #result-area { margin-top: 10px; padding-bottom: 50px; }
+
+        .item {
+            background: var(--card-bg);
+            padding: 15px;
+            margin-bottom: 10px;
+            border-radius: 8px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+            display: flex;
+            flex-direction: column;
+            border-left: 4px solid transparent;
+        }
+        .item.highlight { border-left-color: var(--primary-color); background-color: #e0f2f1; }
+        .item-code { color: #d35400; font-weight: 700; font-size: 15px; margin-bottom: 4px; }
+        .item-name { font-size: 14px; color: var(--text-main); line-height: 1.4; }
+
+        .loading { text-align: center; color: var(--primary-color); font-style: italic; padding: 20px; }
+        .error { text-align: center; color: #e74c3c; padding: 20px; }
+        .instruction { text-align: center; color: var(--text-sub); font-size: 13px; padding: 20px; }
+        
+        .copied-toast {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0,0,0,0.8);
+            color: white;
+            padding: 10px 20px;
+            border-radius: 20px;
+            font-size: 14px;
+            display: none;
+            z-index: 2000;
+        }
+    </style>
+</head>
+<body>
+
+<header>
+    <h1>TRA CỨU DANH MỤC</h1>
+    <div class="subtitle">(phuongnlt - hainh02 - lanpv)</div>
+</header>
+
+<div class="container">
+    <div class="form-group">
+        <label>Loại danh mục:</label>
+        <select id="typeSelect">
+            <option value="QHNS">Mã QHNS (Mã đầu 1,3,9)</option>
+            <option value="DA">Mã Dự Án (Mã đầu 7,8)</option>
+            <option value="KBNN">Mã Kho bạc Nhà nước</option>
+            <option value="NGANHANG">Mã Ngân hàng</option>
+            <option value="DBHC">Mã ĐBHC</option>
+            <option value="TKTN">Mã TKTN</option>
+            <option value="NDKT">Mã NDKT</option>
+            <option value="NganhKT">Mã Ngành KT (loại/khoản)</option>
+            <option value="Chuong">Mã Chương</option>
+            <option value="CTMT">Mã CTMT</option>
+            <option value="Nguon">Mã Nguồn</option>
+            <option value="TCNS">Mã Tổ chức NS</option>
+            <option value="CQThu">Mã Cơ quan Thu</option>
+        </select>
+    </div>
+
+    <div class="form-group">
+        <label>Mã (Code):</label>
+        <input type="text" id="maInput" placeholder="Nhập mã..." autocomplete="off">
+    </div>
+
+    <div class="form-group">
+        <label>Tên (Name):</label>
+        <input type="text" id="tenInput" placeholder="Nhập tên..." autocomplete="off">
+    </div>
+
+    <div id="result-area">
+        <div class="instruction">Chọn danh mục và nhập thông tin để tìm kiếm tự động...</div>
+    </div>
+</div>
+
+<div id="toast" class="copied-toast">Đã copy mã!</div>
+
+<script>
+    // --- CẤU HÌNH API (Đồng bộ 100% với popup-goc.js) ---
+    // Các mã danh mục (trừ NGANHANG) giờ gọi qua proxy nội bộ "/api/search" (Vercel serverless function)
+    // để tránh lỗi CORS khi gọi thẳng apidmdc.mof.gov.vn từ trình duyệt.
+    const API_CONFIG = {
+        "QHNS": { url: "/api/search", type: "QHNS" },
+        "DA": { url: "/api/search", type: "DA" },
+        "KBNN": { url: "/api/search", type: "KBNN" },
+        "NGANHANG": { 
+            url: "https://script.google.com/macros/s/AKfycbwM86u02-MF8kBzHne0AiyrnBFQ5bLWuAiXU0BUVJIjch1AYMJ0or-NNaQcK6KPhDyZ/exec", 
+            method: "CACHE_LOCAL", // Đánh dấu gọi Local
+            makePayload: (ma, ten) => `?q=${encodeURIComponent(ma ? ma : ten)}`
+        },
+        "DBHC": { url: "/api/search", type: "DBHC", valid: "1" },
+        "TKTN": { url: "/api/search", type: "TKTN", valid: "1" },
+        "NDKT": { url: "/api/search", type: "NDKT", valid: "1" },
+        "NganhKT": { url: "/api/search", type: "NganhKT", valid: "1" },
+        "Chuong": { url: "/api/search", type: "Chuong", valid: "1" },
+        "CTMT": { url: "/api/search", type: "CTMT", valid: "1" },
+        "Nguon": { url: "/api/search", type: "Nguon", valid: "1" },
+        "TCNS": { url: "/api/search", type: "TCNS" },
+        "CQThu": { url: "/api/search", type: "CQThu" }
+    };
+
+    // --- BIẾN TOÀN CỤC ---
+    let cachedBanks = [];
+    let isBankLoaded = false;
+    let timeoutId = null;
+    let currentController = null;
+
+    // Xóa dấu tiếng Việt
+    function removeVietnameseTones(str) {
+        if (!str) return "";
+        str = str.replace(/à|á|ạ|ả|ã|â|ầ|ấ|ậ|ẩ|ẫ|ă|ằ|ắ|ặ|ẳ|ẵ/g,"a").replace(/è|é|ẹ|ẻ|ẽ|ê|ề|ế|ệ|ể|ễ/g,"e")
+                 .replace(/ì|í|ị|ỉ|ĩ/g,"i").replace(/ò|ó|ọ|ỏ|õ|ô|ồ|ố|ộ|ổ|ỗ|ơ|ờ|ớ|ợ|ở|ỡ/g,"o")
+                 .replace(/ù|ú|ụ|ủ|ũ|ư|ừ|ứ|ự|ử|ữ/g,"u").replace(/ỳ|ý|ỵ|ỷ|ỹ/g,"y").replace(/đ/g,"d");
+        return str;
+    }
+
+    // --- TẢI NGÂN HÀNG (Lưu LocalStorage) ---
+    async function fetchAllBanks() {
+        const resultArea = document.getElementById('result-area');
+        
+        const savedData = localStorage.getItem('bankData_v2'); // Đổi tên key để tránh lỗi cache cũ
+        if (savedData) {
+            cachedBanks = JSON.parse(savedData);
+            isBankLoaded = true;
+            if(document.getElementById('typeSelect').value === 'NGANHANG') {
+                resultArea.innerHTML = `<div class="instruction" style="color:green">
+                    ⚡ Đã tải ${cachedBanks.length} ngân hàng (từ bộ nhớ máy).<br>Sẵn sàng tìm kiếm!
+                </div>`;
+            }
+            return;
+        }
+
+        resultArea.innerHTML = '<div class="loading">Đang tải dữ liệu lần đầu (sẽ lưu vào máy)...</div>';
+        try {
+            const response = await fetch(API_CONFIG.NGANHANG.url + "?q=ALL");
+            const json = await response.json();
+            const rawList = json.dataList || [];
+
+            cachedBanks = rawList.map(item => {
+                const maS = String(item.ma).trim();
+                const tenS = String(item.ten).trim();
+                const tenTatS = item.tenTat ? String(item.tenTat).trim() : "";
+                return {
+                    ma: maS,
+                    ten: tenS,
+                    maSearch: maS.toLowerCase(),
+                    tenSearch: removeVietnameseTones(tenS + " " + tenTatS).toLowerCase()
+                };
+            });
+
+            localStorage.setItem('bankData_v2', JSON.stringify(cachedBanks));
+            isBankLoaded = true;
+
+            if(document.getElementById('typeSelect').value === 'NGANHANG') {
+                resultArea.innerHTML = `<div class="instruction" style="color:green">
+                    Đã tải xong ${cachedBanks.length} ngân hàng.
+                </div>`;
+            }
+        } catch (e) {
+            resultArea.innerHTML = '<div class="error">Lỗi tải dữ liệu ngân hàng! Kiểm tra kết nối mạng.</div>';
+        }
+    }
+
+    // --- XỬ LÝ GÕ PHÍM ---
+    function handleInput() {
+        const type = document.getElementById('typeSelect').value;
+        const ma = document.getElementById('maInput').value.trim();
+        const ten = document.getElementById('tenInput').value.trim();
+        const resultArea = document.getElementById('result-area');
+
+        // 1. NGÂN HÀNG (Local Search)
+        if (type === 'NGANHANG') {
+            if (!isBankLoaded) { fetchAllBanks(); return; }
+            performLocalSearch(ma, ten);
+            return;
+        }
+
+        // 2. MÃ KHÁC (API Search)
+        if (timeoutId) clearTimeout(timeoutId);
+        
+        if (!ma && !ten) {
+            resultArea.innerHTML = '<div class="instruction">Nhập từ khóa để tìm kiếm...</div>';
+            if (currentController) currentController.abort();
+            return;
+        }
+
+        resultArea.innerHTML = '<div class="loading">Đang tìm dữ liệu...</div>';
+        
+        // Debounce 300ms
+        timeoutId = setTimeout(() => {
+            performApiSearch(type, ma, ten);
+        }, 300);
+    }
+
+    // --- TÌM KIẾM LOCAL ---
+    function performLocalSearch(maInput, tenInput) {
+        const resultArea = document.getElementById('result-area');
+        if (!maInput && !tenInput) {
+            resultArea.innerHTML = '<div class="instruction">Nhập mã hoặc tên để tìm...</div>';
+            return;
+        }
+
+        const kwMa = maInput.toLowerCase();
+        const kwTen = removeVietnameseTones(tenInput).toLowerCase();
+        
+        const filtered = cachedBanks.filter(item => {
+            let matchMa = true;
+            if (maInput) matchMa = item.maSearch.includes(kwMa);
+            
+            let matchTen = true;
+            if (tenInput) matchTen = item.tenSearch.includes(kwTen);
+
+            return matchMa && matchTen;
+        });
+
+        // Sắp xếp ưu tiên bắt đầu bằng (StartsWith)
+        if (maInput) {
+            filtered.sort((a, b) => {
+                const aStart = a.maSearch.startsWith(kwMa);
+                const bStart = b.maSearch.startsWith(kwMa);
+                return (aStart === bStart) ? 0 : aStart ? -1 : 1;
+            });
+        }
+
+        renderResults(filtered.slice(0, 50));
+    }
+
+    // --- TÌM KIẾM API ---
+    async function performApiSearch(type, ma, ten) {
+        const config = API_CONFIG[type];
+        const resultArea = document.getElementById('result-area');
+
+        if (currentController) currentController.abort();
+        currentController = new AbortController();
+
+        try {
+            const response = await fetch(config.url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ type, ma, ten, sizePerPage: '50', valid: config.valid }),
+                signal: currentController.signal
+            });
+
+            if (!response.ok) throw new Error("Lỗi kết nối");
+            const data = await response.json();
+            
+            renderResults(data.dataList || []);
+
+        } catch (error) {
+            if (error.name === 'AbortError') return;
+            // Xử lý báo lỗi (đôi khi trình duyệt di động chặn CORS của MOF)
+            resultArea.innerHTML = `<div class="error">Không tìm thấy hoặc lỗi mạng.</div>`;
+        }
+    }
+
+    // --- HIỂN THỊ KẾT QUẢ ---
+    function renderResults(list) {
+        const resultArea = document.getElementById('result-area');
+        if (list.length === 0) {
+            resultArea.innerHTML = '<div class="error">Không có kết quả nào.</div>';
+            return;
+        }
+
+        resultArea.innerHTML = '';
+        list.forEach(item => {
+            const div = document.createElement('div');
+            div.className = 'item';
+            div.innerHTML = `
+                <div class="item-code">${item.ma}</div>
+                <div class="item-name">${item.ten}</div>
+            `;
+            // Click để copy
+            div.onclick = () => {
+                navigator.clipboard.writeText(item.ma);
+                div.classList.add('highlight');
+                setTimeout(() => div.classList.remove('highlight'), 300);
+                showToast(`Đã copy: ${item.ma}`);
+            };
+            resultArea.appendChild(div);
+        });
+    }
+
+    // Hiển thị thông báo khi copy
+    function showToast(msg) {
+        const toast = document.getElementById('toast');
+        toast.innerText = msg;
+        toast.style.display = 'block';
+        setTimeout(() => toast.style.display = 'none', 2000);
+    }
+
+    // --- KHỞI TẠO SỰ KIỆN ---
+    document.addEventListener('DOMContentLoaded', () => {
+        const inputMa = document.getElementById('maInput');
+        const inputTen = document.getElementById('tenInput');
+        const selectType = document.getElementById('typeSelect');
+
+        inputMa.addEventListener('input', handleInput);
+        inputTen.addEventListener('input', handleInput);
+
+        selectType.addEventListener('change', () => {
+            inputMa.value = '';
+            inputTen.value = '';
+            document.getElementById('result-area').innerHTML = '<div class="instruction">Nhập thông tin để tìm kiếm...</div>';
+            
+            if (selectType.value === 'NGANHANG') {
+                fetchAllBanks();
+            }
+        });
+
+        // Load Ngân hàng ngầm nếu mục đầu tiên là Ngân hàng (hoặc preload nếu muốn)
+        if(selectType.value === 'NGANHANG') fetchAllBanks();
+    });
+
+</script>
+
+</body>
+</html>
+
